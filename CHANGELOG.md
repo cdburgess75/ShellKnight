@@ -1,5 +1,9 @@
 # ShellKnight Changelog
 
+## [v2026.12.28.001] - 2026-12-28
+
+- **The scheduled task is re-created only when it is missing or wrong:** every run called `schtasks /Create /F` on a task that was already right, and Datto EDR raised a medium alert (`Scheduled Task with Powershell`) each time. The new `Test-ShellKnightTask` compares the account, run level, command, schedule and enabled state. Any difference, or any error while reading the task, still re-creates it as before. A new PC still raises one alert when the task is first created.
+
 ## [v2026.09.25.003] - 2026-09-25
 
 - **OS end of life is Microsoft's date for the build and the edition:** the Assessment Engine looked up `os_eol` by build number only, with one date per build, and several dates were years past Microsoft's. 19045 (Windows 10 22H2) read 2030-10-14 for 2025-10-14; 22621 and 22631 (Windows 11 22H2 and 23H2) read 2027-10-12 and 2028-10-10, later than even their Enterprise dates; 26100 read 2029-10-14. One date per build also cannot be right: Home/Pro and Enterprise/Education reach end of servicing on different days, and 14393, 17763, 19044 and 26100 are also LTSB/LTSC releases or Windows Server 2016/2019/2025, which run for years longer. The new `Get-OsEolDate` takes the edition family from `Win32_OperatingSystem.Caption` (Home/Pro, Enterprise/Education, LTSB/LTSC, IoT Enterprise LTSC, Server) and holds every date from Microsoft Learn's release-health and lifecycle pages. A caption it cannot place, such as a localized one, gets a date only when that date holds for every edition the machine could be; otherwise `os_eol` is `Unknown`, which is not scored (ADR 0009). New builds: 25398 (Server 23H2), 26200 (Windows 11 25H2) and 28000 (Windows 11 26H1). `os_eol` keeps its three forms, so Battlefield needs no change.
