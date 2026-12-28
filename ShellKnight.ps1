@@ -2,7 +2,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ShellKnight v2026.09.25.003  -  Enterprise Endpoint Security & Remediation Tool
+    ShellKnight v2026.12.28.001  -  Enterprise Endpoint Security & Remediation Tool
 
 .DESCRIPTION
     Automated endpoint security remediation, threat detection, hardening, and
@@ -18,9 +18,9 @@
     C. David Burgess  -  PTech LLC
 
 .VERSION
-    Version    : v2026.09.25.003
-    Released   : 2026-09-25
-    Prior      : v2026.09.25.002
+    Version    : v2026.12.28.001
+    Released   : 2026-12-28
+    Prior      : v2026.09.25.003
 
 .ENGINES
     Phase 1  -  Intel Engine        : Threat intelligence download and cache
@@ -33,6 +33,13 @@
     Phase 8  -  Reporting Engine    : Reporting, trending, and extended checks
 
 .CHANGELOG
+    v2026.12.28.001 - The scheduled task is re-created only when it is missing or
+             wrong. Every run used to call 'schtasks /Create /F' on a task
+             that was already right, and Datto EDR raises a medium alert
+             ('Scheduled Task with Powershell') each time. The new
+             Test-ShellKnightTask compares account, run level, command,
+             schedule and enabled state; any difference, or any error while
+             reading the task, still re-creates it as before.
     v2026.09.25.003 - OS end of life is Microsoft's date for the build AND the
              edition. The engine looked it up by build number only, one date
              per build, and several were years late: 19045 (Windows 10 22H2)
@@ -497,7 +504,7 @@ param()
 
 
 # ==============================================================================
-# SHELLKNIGHT v2026.09.25.003 CONFIGURATION
+# SHELLKNIGHT v2026.12.28.001 CONFIGURATION
 # All settings are configured here. No external config files required.
 # Each engine can be independently enabled or disabled.
 # ==============================================================================
@@ -690,7 +697,7 @@ try {
 
 # Runtime Config Object - single source of truth for all engines
 $Script:Config = [PSCustomObject]@{
-    Version                  = 'v2026.09.25.003'
+    Version                  = 'v2026.12.28.001'
     # Intel Engine
     IntelEngine_Enabled      = $SK_IntelEngine_Enabled
     IntelEngine_CheckUpdates = $SK_IntelEngine_CheckForUpdates
@@ -1144,7 +1151,7 @@ $Script:UseNewPSFeatures = $Script:PSVer -ge 5
 
 # Banner
 $bannerWidth = 78
-$version     = 'ShellKnight v2026.09.25.003'
+$version     = 'ShellKnight v2026.12.28.001'
 $hostname    = $env:COMPUTERNAME
 $timestamp   = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
 $psver       = "PS $($PSVersionTable.PSVersion.Major).$($PSVersionTable.PSVersion.Minor)"
@@ -1165,6 +1172,31 @@ Log-Info $line
 # ==============================================================================
 # SELF-MAINTENANCE: persist config + ensure scheduled task (ADR 0007)
 # ==============================================================================
+function Test-ShellKnightTask {
+    # True only if the task is exactly what the ensure step would create.
+    # Any doubt returns $false, so the task is re-created (the old behavior).
+    param([string]$TaskName = 'ShellKnight', [string]$Launcher, [string]$StartTime, [int]$Hours)
+    try {
+        $t = Get-ScheduledTask -TaskName $TaskName -TaskPath '\' -ErrorAction Stop
+        if ("$($t.State)" -eq 'Disabled' -or -not $t.Settings.Enabled) { return $false }
+        if ("$($t.Principal.UserId)" -notin @('SYSTEM', 'S-1-5-18', 'NT AUTHORITY\SYSTEM')) { return $false }
+        if ("$($t.Principal.RunLevel)" -ne 'Highest') { return $false }
+        $actions = @($t.Actions)
+        if ($actions.Count -ne 1 -or "$($actions[0].Execute)" -ne 'powershell.exe') { return $false }
+        # schtasks may store the launcher path with or without its quotes.
+        $argPrefix = '-NoProfile -ExecutionPolicy Bypass -File '
+        if ("$($actions[0].Arguments)" -notin @("$argPrefix$Launcher", "$argPrefix`"$Launcher`"")) { return $false }
+        $triggers = @($t.Triggers)
+        if ($triggers.Count -ne 1) { return $false }
+        $g = $triggers[0]
+        if ($g.CimClass.CimClassName -ne 'MSFT_TaskTimeTrigger' -or -not $g.Enabled) { return $false }
+        if ($g.EndBoundary -or $g.Repetition.Duration) { return $false }
+        if ([System.Xml.XmlConvert]::ToTimeSpan($g.Repetition.Interval).TotalHours -ne $Hours) { return $false }
+        if ("$($g.StartBoundary)" -notmatch "T${StartTime}:00") { return $false }
+        return $true
+    } catch { return $false }
+}
+
 # Self-health snapshot: reported to Battlefield in this run's payload so the
 # dashboard can flag boxes whose agentless loop needed repair. Captured BEFORE
 # the self-heal below, so task_state_at_start reflects what we FOUND, not what
@@ -1216,9 +1248,15 @@ try { Invoke-RestMethod -Uri 'https://raw.githubusercontent.com/cdburgess75/Shel
         $seed = 0; foreach ($ch in $env:COMPUTERNAME.ToCharArray()) { $seed = ($seed * 31 + [int]$ch) % 480 }
         $startTime = (Get-Date '00:00').AddMinutes($seed).ToString('HH:mm')
         $action = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$launcher`""
-        & schtasks.exe /Create /TN 'ShellKnight' /TR $action /SC HOURLY /MO $SK_ScheduleHours `
-            /ST $startTime /RU 'SYSTEM' /RL HIGHEST /F 2>$null | Out-Null
-        $Script:Health.task_ensured = ($LASTEXITCODE -eq 0)
+        if (Test-ShellKnightTask -Launcher $launcher -StartTime $startTime -Hours $SK_ScheduleHours) {
+            $Script:Health.task_ensured = $true
+            Log-Info 'Self-schedule already correct - left alone'
+        } else {
+            & schtasks.exe /Create /TN 'ShellKnight' /TR $action /SC HOURLY /MO $SK_ScheduleHours `
+                /ST $startTime /RU 'SYSTEM' /RL HIGHEST /F 2>$null | Out-Null
+            $Script:Health.task_ensured = ($LASTEXITCODE -eq 0)
+            Log-Info 'Self-schedule was missing or different - re-created'
+        }
         try { $Script:Health.next_run = (Get-ScheduledTaskInfo -TaskName 'ShellKnight' -ErrorAction Stop).NextRunTime.ToString('o') } catch {}
         Log-Info "Self-schedule ensured: every $SK_ScheduleHours h at :$startTime (SYSTEM)"
     } catch { Log-Warn "Self-schedule failed: $($_.Exception.Message)" }
@@ -3472,7 +3510,7 @@ $freeAfterGB = if ($diskAfter) { [math]::Round($diskAfter.FreeSpace / 1GB, 1) } 
 $sepLine = '=' * 80
 
 Log-Info $sepLine
-Log-Info "  ShellKnight v2026.09.25.003 - Report"
+Log-Info "  ShellKnight v2026.12.28.001 - Report"
 Log-Info "  Hostname  : $($env:COMPUTERNAME)"
 Log-Info "  Run Date  : $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
 Log-Info "  Runtime   : $runtime seconds"
@@ -3485,7 +3523,7 @@ Log-Info $sepLine
 $bannerWidth2 = 78
 Write-Host ''
 Write-Host "  $sepLine" -ForegroundColor Cyan
-Write-Host "  ShellKnight v2026.09.25.003 - Report" -ForegroundColor Cyan
+Write-Host "  ShellKnight v2026.12.28.001 - Report" -ForegroundColor Cyan
 Write-Host "  Hostname  : $($env:COMPUTERNAME)" -ForegroundColor White
 Write-Host "  Run Date  : $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" -ForegroundColor White
 Write-Host "  Runtime   : $runtime seconds" -ForegroundColor White
@@ -3757,7 +3795,7 @@ $jsonStamp= Get-Date -Format 'yyyy-MM-dd_HHmm'
 $jsonPath = "$jsonDir\ShellKnight_${jsonStamp}_$($env:COMPUTERNAME).json"
 
 $jsonData = [ordered]@{
-    version          = 'v2026.09.25.003'
+    version          = 'v2026.12.28.001'
     device_id        = $Script:DeviceId
     hardware_type    = $Script:MachineInfo['Hardware Type']
     site_name        = $SK_SiteName
