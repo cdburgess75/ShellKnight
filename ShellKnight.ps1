@@ -2,7 +2,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ShellKnight v2026.12.28.002  -  Enterprise Endpoint Security & Remediation Tool
+    ShellKnight v2026.12.28.003  -  Enterprise Endpoint Security & Remediation Tool
 
 .DESCRIPTION
     Automated endpoint security remediation, threat detection, hardening, and
@@ -18,9 +18,9 @@
     C. David Burgess  -  PTech LLC
 
 .VERSION
-    Version    : v2026.12.28.002
+    Version    : v2026.12.28.003
     Released   : 2026-12-28
-    Prior      : v2026.12.28.001
+    Prior      : v2026.12.28.002
 
 .ENGINES
     Phase 1  -  Intel Engine        : Threat intelligence download and cache
@@ -33,6 +33,9 @@
     Phase 8  -  Reporting Engine    : Reporting, trending, and extended checks
 
 .CHANGELOG
+    v2026.12.28.003 - An empty cleanup folder no longer ends the run. With no
+             files in it, Remove-FolderContents stopped the script with "The
+             property 'Sum' cannot be found" and no report was sent.
     v2026.12.28.002 - Passive network inventory can be turned on for one PC. It is
              still off by default. "NetworkInventory": true in that PC's
              config.json turns it on there, and the setting is kept when
@@ -509,7 +512,7 @@ param()
 
 
 # ==============================================================================
-# SHELLKNIGHT v2026.12.28.002 CONFIGURATION
+# SHELLKNIGHT v2026.12.28.003 CONFIGURATION
 # All settings are configured here. No external config files required.
 # Each engine can be independently enabled or disabled.
 # ==============================================================================
@@ -708,7 +711,7 @@ try {
 
 # Runtime Config Object - single source of truth for all engines
 $Script:Config = [PSCustomObject]@{
-    Version                  = 'v2026.12.28.002'
+    Version                  = 'v2026.12.28.003'
     # Intel Engine
     IntelEngine_Enabled      = $SK_IntelEngine_Enabled
     IntelEngine_CheckUpdates = $SK_IntelEngine_CheckForUpdates
@@ -1128,6 +1131,9 @@ function Remove-FolderContents {
     $gciParams = @{ LiteralPath = $Path; Recurse = $true; Force = $true; ErrorAction = 'SilentlyContinue'; File = $true }
     $before = @(Get-ChildItem @gciParams)
     $beforeCount = $before.Count
+    # Measure-Object returns nothing for an empty folder, and .Sum on nothing is a
+    # terminating error under StrictMode that ended the whole run with no report.
+    if ($beforeCount -eq 0) { return }
     $beforeBytes = ($before | Measure-Object -Property Length -Sum).Sum
     $removed = 0
     foreach ($f in $before) {
@@ -1162,7 +1168,7 @@ $Script:UseNewPSFeatures = $Script:PSVer -ge 5
 
 # Banner
 $bannerWidth = 78
-$version     = 'ShellKnight v2026.12.28.002'
+$version     = 'ShellKnight v2026.12.28.003'
 $hostname    = $env:COMPUTERNAME
 $timestamp   = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
 $psver       = "PS $($PSVersionTable.PSVersion.Major).$($PSVersionTable.PSVersion.Minor)"
@@ -3524,7 +3530,7 @@ $freeAfterGB = if ($diskAfter) { [math]::Round($diskAfter.FreeSpace / 1GB, 1) } 
 $sepLine = '=' * 80
 
 Log-Info $sepLine
-Log-Info "  ShellKnight v2026.12.28.002 - Report"
+Log-Info "  ShellKnight v2026.12.28.003 - Report"
 Log-Info "  Hostname  : $($env:COMPUTERNAME)"
 Log-Info "  Run Date  : $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
 Log-Info "  Runtime   : $runtime seconds"
@@ -3537,7 +3543,7 @@ Log-Info $sepLine
 $bannerWidth2 = 78
 Write-Host ''
 Write-Host "  $sepLine" -ForegroundColor Cyan
-Write-Host "  ShellKnight v2026.12.28.002 - Report" -ForegroundColor Cyan
+Write-Host "  ShellKnight v2026.12.28.003 - Report" -ForegroundColor Cyan
 Write-Host "  Hostname  : $($env:COMPUTERNAME)" -ForegroundColor White
 Write-Host "  Run Date  : $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" -ForegroundColor White
 Write-Host "  Runtime   : $runtime seconds" -ForegroundColor White
@@ -3809,7 +3815,7 @@ $jsonStamp= Get-Date -Format 'yyyy-MM-dd_HHmm'
 $jsonPath = "$jsonDir\ShellKnight_${jsonStamp}_$($env:COMPUTERNAME).json"
 
 $jsonData = [ordered]@{
-    version          = 'v2026.12.28.002'
+    version          = 'v2026.12.28.003'
     device_id        = $Script:DeviceId
     hardware_type    = $Script:MachineInfo['Hardware Type']
     site_name        = $SK_SiteName

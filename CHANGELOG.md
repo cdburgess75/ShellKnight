@@ -1,5 +1,9 @@
 # ShellKnight Changelog
 
+## [v2026.12.28.003] - 2026-12-28
+
+- **An empty cleanup folder no longer ends the run:** `Remove-FolderContents` read `.Sum` from `Measure-Object`, which returns nothing when the folder has no files. Under `Set-StrictMode` that is a terminating error, and `run.ps1` catches it silently, so the run ended after about 18 seconds with no report. It hit ITCNO-VPEN-HOST whenever `C:\Windows\Logs\CBS` was empty. The function now returns when there is nothing to remove.
+
 ## [v2026.12.28.002] - 2026-12-28
 
 - **Passive network inventory can be turned on for one PC:** it is still off by default. `"NetworkInventory": true` in a PC's `C:\ProgramData\ShellKnight\config.json` turns it on for that PC only, and ShellKnight keeps the setting when it rewrites the file. Only a real `true` or `false` counts; a missing or any other value leaves the default. Remove the line, or set it to `false`, to turn it off.
