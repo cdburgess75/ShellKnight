@@ -1,5 +1,9 @@
 # ShellKnight Changelog
 
+## [v2026.12.28.002] - 2026-12-28
+
+- **Passive network inventory can be turned on for one PC:** it is still off by default. `"NetworkInventory": true` in a PC's `C:\ProgramData\ShellKnight\config.json` turns it on for that PC only, and ShellKnight keeps the setting when it rewrites the file. Only a real `true` or `false` counts; a missing or any other value leaves the default. Remove the line, or set it to `false`, to turn it off.
+
 ## [v2026.12.28.001] - 2026-12-28
 
 - **The scheduled task is re-created only when it is missing or wrong:** every run called `schtasks /Create /F` on a task that was already right, and Datto EDR raised a medium alert (`Scheduled Task with Powershell`) each time. The new `Test-ShellKnightTask` compares the account, run level, command, schedule and enabled state. Any difference, or any error while reading the task, still re-creates it as before. A new PC still raises one alert when the task is first created.

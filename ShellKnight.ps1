@@ -2,7 +2,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ShellKnight v2026.12.28.001  -  Enterprise Endpoint Security & Remediation Tool
+    ShellKnight v2026.12.28.002  -  Enterprise Endpoint Security & Remediation Tool
 
 .DESCRIPTION
     Automated endpoint security remediation, threat detection, hardening, and
@@ -18,9 +18,9 @@
     C. David Burgess  -  PTech LLC
 
 .VERSION
-    Version    : v2026.12.28.001
+    Version    : v2026.12.28.002
     Released   : 2026-12-28
-    Prior      : v2026.09.25.003
+    Prior      : v2026.12.28.001
 
 .ENGINES
     Phase 1  -  Intel Engine        : Threat intelligence download and cache
@@ -33,6 +33,11 @@
     Phase 8  -  Reporting Engine    : Reporting, trending, and extended checks
 
 .CHANGELOG
+    v2026.12.28.002 - Passive network inventory can be turned on for one PC. It is
+             still off by default. "NetworkInventory": true in that PC's
+             config.json turns it on there, and the setting is kept when
+             config.json is rewritten. Only a real true or false counts; a
+             missing or any other value leaves the default.
     v2026.12.28.001 - The scheduled task is re-created only when it is missing or
              wrong. Every run used to call 'schtasks /Create /F' on a task
              that was already right, and Datto EDR raises a medium alert
@@ -504,7 +509,7 @@ param()
 
 
 # ==============================================================================
-# SHELLKNIGHT v2026.12.28.001 CONFIGURATION
+# SHELLKNIGHT v2026.12.28.002 CONFIGURATION
 # All settings are configured here. No external config files required.
 # Each engine can be independently enabled or disabled.
 # ==============================================================================
@@ -625,7 +630,8 @@ $SK_AutoDisableExclusions        = @('Administrator','Guest','DefaultAccount','W
 # no sweep, no probe, and nothing for EDR to flag. Coverage of a site's network
 # grows with ShellKnight coverage, which is the point - no appliance, no VM, no
 # second agent.
-$SK_NetworkInventory_Enabled     = $false   # DISABLED 2026-09-15 - see changelog v2026.09.15.001
+$SK_NetworkInventory_Enabled     = $false   # Default for every PC; see changelog v2026.09.15.001
+$SK_NetworkInventory_PerPC       = $null    # Set from "NetworkInventory" in this PC's config.json
 $SK_NetworkInventory_MaxNeighbors= 512      # Cap payload on a chatty host
 
 # --- BATTLEFIELD DASHBOARD (JSON push) ---
@@ -664,6 +670,11 @@ if (Test-Path $Script:ConfigPath) {
         if ($cfg.ScheduleHours)     { $SK_ScheduleHours      = [int]$cfg.ScheduleHours }
         if ($null -ne $cfg.SelfSchedule) { $SK_SelfSchedule  = [bool]$cfg.SelfSchedule }
         if ($cfg.SiteName)          { $SK_SiteName           = $cfg.SiteName }
+        # Real true/false only: [bool]'false' is $true, so a string must not count.
+        if ($cfg.NetworkInventory -is [bool]) {
+            $SK_NetworkInventory_PerPC   = $cfg.NetworkInventory
+            $SK_NetworkInventory_Enabled = $cfg.NetworkInventory
+        }
     } catch { }
 }
 
@@ -697,7 +708,7 @@ try {
 
 # Runtime Config Object - single source of truth for all engines
 $Script:Config = [PSCustomObject]@{
-    Version                  = 'v2026.12.28.001'
+    Version                  = 'v2026.12.28.002'
     # Intel Engine
     IntelEngine_Enabled      = $SK_IntelEngine_Enabled
     IntelEngine_CheckUpdates = $SK_IntelEngine_CheckForUpdates
@@ -1151,7 +1162,7 @@ $Script:UseNewPSFeatures = $Script:PSVer -ge 5
 
 # Banner
 $bannerWidth = 78
-$version     = 'ShellKnight v2026.12.28.001'
+$version     = 'ShellKnight v2026.12.28.002'
 $hostname    = $env:COMPUTERNAME
 $timestamp   = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
 $psver       = "PS $($PSVersionTable.PSVersion.Major).$($PSVersionTable.PSVersion.Minor)"
@@ -1221,14 +1232,17 @@ if ($SK_Battlefield_ApiKey) {
     try {
         $cfgDir = Split-Path $Script:ConfigPath -Parent
         if (-not (Test-Path $cfgDir)) { $null = New-Item -ItemType Directory -Path $cfgDir -Force }
-        [ordered]@{
+        $newCfg = [ordered]@{
             BattlefieldURL    = $SK_Battlefield_URL
             BattlefieldApiKey = $SK_Battlefield_ApiKey
             ScheduleHours     = $SK_ScheduleHours
             SelfSchedule      = $SK_SelfSchedule
             SiteName          = $SK_SiteName
             UpdatedUtc        = (Get-Date).ToUniversalTime().ToString('o')
-        } | ConvertTo-Json | Set-Content -LiteralPath $Script:ConfigPath -Encoding UTF8 -Force
+        }
+        # Written only where it was set, so other PCs keep following the default.
+        if ($null -ne $SK_NetworkInventory_PerPC) { $newCfg.NetworkInventory = $SK_NetworkInventory_PerPC }
+        $newCfg | ConvertTo-Json | Set-Content -LiteralPath $Script:ConfigPath -Encoding UTF8 -Force
         $Script:Health.config_ok = $true
     } catch { Log-Warn "Could not write config.json: $($_.Exception.Message)" }
 }
@@ -3510,7 +3524,7 @@ $freeAfterGB = if ($diskAfter) { [math]::Round($diskAfter.FreeSpace / 1GB, 1) } 
 $sepLine = '=' * 80
 
 Log-Info $sepLine
-Log-Info "  ShellKnight v2026.12.28.001 - Report"
+Log-Info "  ShellKnight v2026.12.28.002 - Report"
 Log-Info "  Hostname  : $($env:COMPUTERNAME)"
 Log-Info "  Run Date  : $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
 Log-Info "  Runtime   : $runtime seconds"
@@ -3523,7 +3537,7 @@ Log-Info $sepLine
 $bannerWidth2 = 78
 Write-Host ''
 Write-Host "  $sepLine" -ForegroundColor Cyan
-Write-Host "  ShellKnight v2026.12.28.001 - Report" -ForegroundColor Cyan
+Write-Host "  ShellKnight v2026.12.28.002 - Report" -ForegroundColor Cyan
 Write-Host "  Hostname  : $($env:COMPUTERNAME)" -ForegroundColor White
 Write-Host "  Run Date  : $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" -ForegroundColor White
 Write-Host "  Runtime   : $runtime seconds" -ForegroundColor White
@@ -3795,7 +3809,7 @@ $jsonStamp= Get-Date -Format 'yyyy-MM-dd_HHmm'
 $jsonPath = "$jsonDir\ShellKnight_${jsonStamp}_$($env:COMPUTERNAME).json"
 
 $jsonData = [ordered]@{
-    version          = 'v2026.12.28.001'
+    version          = 'v2026.12.28.002'
     device_id        = $Script:DeviceId
     hardware_type    = $Script:MachineInfo['Hardware Type']
     site_name        = $SK_SiteName
