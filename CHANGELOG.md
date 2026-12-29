@@ -1,5 +1,13 @@
 # ShellKnight Changelog
 
+## [v2026.12.28.003] - 2026-12-28
+
+- **An empty cleanup folder no longer ends the run:** `Remove-FolderContents` read `.Sum` from `Measure-Object`, which returns nothing when the folder has no files. Under `Set-StrictMode` that is a terminating error, and `run.ps1` catches it silently, so the run ended after about 18 seconds with no report. It hit ITCNO-VPEN-HOST whenever `C:\Windows\Logs\CBS` was empty. The function now returns when there is nothing to remove.
+
+## [v2026.12.28.002] - 2026-12-28
+
+- **Passive network inventory can be turned on for one PC:** it is still off by default. `"NetworkInventory": true` in a PC's `C:\ProgramData\ShellKnight\config.json` turns it on for that PC only, and ShellKnight keeps the setting when it rewrites the file. Only a real `true` or `false` counts; a missing or any other value leaves the default. Remove the line, or set it to `false`, to turn it off.
+
 ## [v2026.12.28.001] - 2026-12-28
 
 - **The scheduled task is re-created only when it is missing or wrong:** every run called `schtasks /Create /F` on a task that was already right, and Datto EDR raised a medium alert (`Scheduled Task with Powershell`) each time. The new `Test-ShellKnightTask` compares the account, run level, command, schedule and enabled state. Any difference, or any error while reading the task, still re-creates it as before. A new PC still raises one alert when the task is first created.
